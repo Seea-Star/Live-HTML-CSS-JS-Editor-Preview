@@ -1,0 +1,806 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Live Code Editor & Anteprima</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+        html, body {
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+        }
+        /* Synchronized Editor & Line Numbers styling */
+        .code-textarea {
+            tab-size: 2;
+            -moz-tab-size: 2;
+            resize: none;
+            outline: none;
+            white-space: pre;
+            overflow-wrap: normal;
+            overflow-x: auto;
+            overflow-y: auto;
+            line-height: 1.6;
+        }
+        .line-numbers {
+            line-height: 1.6;
+            user-select: none;
+            overflow: hidden;
+            text-align: right;
+        }
+        /* Custom minimalist scrollbars */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #3f3f46;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #52525b;
+        }
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* Resizer hover & active states */
+        .resizer-handle {
+            transition: background-color 0.15s ease;
+            touch-action: none;
+        }
+        .resizer-handle:hover, .resizer-handle.dragging {
+            background-color: #3b82f6 !important;
+        }
+    </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100 font-sans flex flex-col h-screen select-none">
+
+    <!-- Top Control Toolbar -->
+    <header class="bg-zinc-900 border-b border-zinc-800 px-2.5 sm:px-4 py-2 flex items-center justify-between gap-2 shrink-0 z-20">
+        <!-- Brand / Title -->
+        <div class="flex items-center gap-2 shrink-0">
+            <span class="font-mono font-bold text-xs px-2 py-1 bg-zinc-100 text-zinc-950 rounded">&lt;/&gt;</span>
+            <h1 class="text-sm font-bold tracking-tight text-white hidden md:block">Live Studio</h1>
+        </div>
+
+        <!-- View Mode Switcher (Crucial Layout Controls) -->
+        <div class="flex items-center bg-zinc-950 p-1 rounded-lg border border-zinc-800 overflow-x-auto no-scrollbar">
+            <button 
+                id="btn-mode-code" 
+                onclick="setViewMode('code')" 
+                title="Mostra solo il codice a schermo intero"
+                class="px-2.5 py-1 rounded-md text-xs font-medium transition whitespace-nowrap flex items-center gap-1.5 text-zinc-400 hover:text-white"
+            >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 20l4-16m4 4l4 4-4 4M6 16l-4-4 4-4"></path>
+                </svg>
+                <span>Solo Codice</span>
+            </button>
+
+            <button 
+                id="btn-mode-split" 
+                onclick="setViewMode('split')" 
+                title="Dividi schermo tra codice e anteprima"
+                class="px-2.5 py-1 rounded-md text-xs font-medium transition whitespace-nowrap flex items-center gap-1.5 bg-zinc-800 text-white shadow-xs"
+            >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4H5a1 1 0 00-1 1v14a1 1 0 001 1h4m0-16v16m0-16h10a1 1 0 011 1v14a1 1 0 01-1 1H9"></path>
+                </svg>
+                <span>Metà Schermo</span>
+            </button>
+
+            <button 
+                id="btn-mode-preview" 
+                onclick="setViewMode('preview')" 
+                title="Mostra solo il risultato a schermo intero"
+                class="px-2.5 py-1 rounded-md text-xs font-medium transition whitespace-nowrap flex items-center gap-1.5 text-zinc-400 hover:text-white"
+            >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
+                </svg>
+                <span>Solo Anteprima</span>
+            </button>
+        </div>
+
+        <!-- Right Actions: Orientation Toggle, Export, Reset -->
+        <div class="flex items-center gap-1.5 shrink-0">
+            <!-- Toggle Horizontal / Vertical Split -->
+            <button 
+                id="btn-orientation" 
+                onclick="toggleOrientation()" 
+                title="Cambia orientamento divisione (Affiancato / Sopra-Sotto)"
+                class="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white border border-zinc-700 transition"
+            >
+                <svg id="icon-orientation" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"></path>
+                </svg>
+            </button>
+
+            <!-- Copy Full HTML Button -->
+            <button 
+                onclick="copyFullHtml()" 
+                title="Copia tutto il file HTML completo"
+                class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 text-xs font-medium transition flex items-center gap-1"
+            >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"></path>
+                </svg>
+                <span class="hidden sm:inline">Copia</span>
+            </button>
+
+            <!-- Download index.html Button -->
+            <button 
+                onclick="downloadHtmlFile()" 
+                title="Scarica come index.html"
+                class="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition flex items-center gap-1"
+            >
+                <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path>
+                </svg>
+                <span class="hidden sm:inline">Scarica</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Workspace Container -->
+    <main id="workspace" class="flex-1 flex flex-row min-h-0 min-w-0 relative overflow-hidden">
+        
+        <!-- LEFT / TOP PANEL: CODE EDITOR -->
+        <section id="editorPane" class="flex flex-col bg-zinc-950 min-w-0 min-h-0" style="width: 50%; height: 100%;">
+            <!-- Editor Sub-Header: Language Tabs + Reset/Run -->
+            <div class="bg-zinc-900/80 border-b border-zinc-800 px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-1">
+                    <button 
+                        id="tab-html" 
+                        onclick="switchCodeTab('html')" 
+                        class="px-3 py-1 rounded-md text-xs font-mono font-semibold bg-amber-500/15 text-amber-400 border border-amber-500/30 transition"
+                    >
+                        index.html
+                    </button>
+                    <button 
+                        id="tab-css" 
+                        onclick="switchCodeTab('css')" 
+                        class="px-3 py-1 rounded-md text-xs font-mono font-semibold text-zinc-400 hover:text-zinc-200 border border-transparent transition"
+                    >
+                        style.css
+                    </button>
+                    <button 
+                        id="tab-js" 
+                        onclick="switchCodeTab('js')" 
+                        class="px-3 py-1 rounded-md text-xs font-mono font-semibold text-zinc-400 hover:text-zinc-200 border border-transparent transition"
+                    >
+                        script.js
+                    </button>
+                </div>
+
+                <div class="flex items-center gap-1.5">
+                    <span id="saveIndicator" class="text-[11px] text-zinc-500 hidden sm:inline">Salvato</span>
+                    <button 
+                        onclick="confirmReset()" 
+                        title="Ripristina codice iniziale"
+                        class="px-2 py-1 rounded text-[11px] font-medium text-zinc-400 hover:text-rose-400 hover:bg-zinc-800 transition"
+                    >
+                        Reset
+                    </button>
+                    <button 
+                        onclick="updatePreview(true)" 
+                        title="Aggiorna anteprima manualmente"
+                        class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-medium transition flex items-center gap-1"
+                    >
+                        <span>▶ Esegui</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Code Editing Area with Line Numbers -->
+            <div class="flex-1 flex relative min-h-0 min-w-0 bg-zinc-950">
+                <div id="lineNumbers" class="line-numbers w-10 sm:w-12 py-3 pr-2.5 pl-1 bg-zinc-900/40 border-r border-zinc-800/80 text-zinc-600 font-mono text-xs sm:text-[13px] shrink-0">1</div>
+                <textarea 
+                    id="codeTextarea" 
+                    spellcheck="false" 
+                    autocapitalize="off" 
+                    autocomplete="off" 
+                    autocorrect="off"
+                    placeholder="Scrivi qui il tuo codice..."
+                    class="code-textarea flex-1 w-full h-full bg-transparent text-zinc-100 font-mono text-xs sm:text-[13px] p-3 select-text"
+                ></textarea>
+            </div>
+
+            <!-- Mobile / Fast Symbol Quick-Insert Bar -->
+            <div class="bg-zinc-900 border-t border-zinc-800 px-2 py-1.5 flex items-center gap-1 overflow-x-auto no-scrollbar shrink-0">
+                <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold px-1.5 shrink-0">Simboli:</span>
+                <button onclick="insertSymbol('<')" class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 font-mono text-xs text-zinc-200 shrink-0">&lt;</button>
+                <button onclick="insertSymbol('>')" class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 font-mono text-xs text-zinc-200 shrink-0">&gt;</button>
+                <button onclick="insertSymbol('/')" class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 font-mono text-xs text-zinc-200 shrink-0">/</button>
+                <button onclick="insertSymbol('=')" class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 font-mono text-xs text-zinc-200 shrink-0">=</button>
+                <button onclick="insertSymbol('&quot;')" class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 font-mono text-xs text-zinc-200 shrink-0">&quot;</button>
+                <button onclick="insertSymbol('{')" class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 font-mono text-xs text-zinc-200 shrink-0">{</button>
+                <button onclick="insertSymbol('}')" class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 font-mono text-xs text-zinc-200 shrink-0">}</button>
+                <button onclick="insertSymbol(':')" class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 font-mono text-xs text-zinc-200 shrink-0">:</button>
+                <button onclick="insertSymbol(';')" class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 font-mono text-xs text-zinc-200 shrink-0">;</button>
+                <button onclick="insertSymbol('#')" class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 font-mono text-xs text-zinc-200 shrink-0">#</button>
+                <button onclick="insertSymbol('.')" class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 font-mono text-xs text-zinc-200 shrink-0">.</button>
+                <button onclick="insertSymbol('  ')" class="px-2.5 py-1 rounded bg-zinc-800 hover:bg-zinc-700 active:bg-zinc-600 font-mono text-xs text-zinc-200 shrink-0">Tab</button>
+            </div>
+        </section>
+
+        <!-- DRAGGABLE RESIZER BAR -->
+        <div 
+            id="resizer" 
+            title="Trascina per ridimensionare"
+            class="resizer-handle bg-zinc-800 flex items-center justify-center z-10 shrink-0 cursor-col-resize w-2 h-full"
+        >
+            <div id="resizerGrip" class="w-0.5 h-8 bg-zinc-500 rounded-full pointer-events-none"></div>
+        </div>
+
+        <!-- RIGHT / BOTTOM PANEL: LIVE PREVIEW -->
+        <section id="previewPane" class="flex flex-col bg-white min-w-0 min-h-0" style="width: 50%; height: 100%;">
+            <!-- Preview Browser-Like Header Bar -->
+            <div class="bg-zinc-100 border-b border-zinc-200 px-3 py-1.5 flex items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-2 min-w-0">
+                    <div class="flex items-center gap-1 shrink-0">
+                        <span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+                    </div>
+                    <span class="text-xs font-medium text-zinc-600 truncate ml-1">Anteprima in Tempo Reale</span>
+                </div>
+
+                <div class="flex items-center gap-2 shrink-0">
+                    <span id="splitPercentageBadge" class="text-[11px] font-mono text-zinc-500 bg-zinc-200/80 px-1.5 py-0.5 rounded">50% / 50%</span>
+                    <button 
+                        onclick="setViewMode('split'); resetSplitRatio();" 
+                        title="Ripristina divisione 50/50"
+                        class="text-[11px] font-medium text-zinc-600 hover:text-zinc-900 px-1.5 py-0.5 rounded hover:bg-zinc-200 transition"
+                    >
+                        50/50
+                    </button>
+                </div>
+            </div>
+
+            <!-- Sandboxed Real-Time Output Iframe -->
+            <div class="flex-1 relative bg-white w-full h-full">
+                <!-- Transparent overlay during drag so iframe doesn't steal mouse events -->
+                <div id="iframeDragShield" class="hidden absolute inset-0 z-20 bg-transparent"></div>
+                <iframe 
+                    id="previewFrame" 
+                    title="Anteprima Codice Live"
+                    sandbox="allow-scripts allow-modals allow-forms"
+                    class="w-full h-full border-0 block bg-white"
+                ></iframe>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Custom Reset Confirmation Modal (No browser confirm()) -->
+    <div id="resetModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4">
+        <div class="bg-zinc-900 border border-zinc-800 rounded-xl max-w-sm w-full p-5 shadow-2xl">
+            <h3 class="text-base font-bold text-white">Ripristinare il codice?</h3>
+            <p class="text-xs text-zinc-400 mt-1.5 leading-relaxed">
+                Questa azione cancellerà le tue modifiche attuali e ripristinerà il modello di partenza.
+            </p>
+            <div class="flex items-center justify-end gap-2 mt-5">
+                <button onclick="closeResetModal()" class="px-3.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs font-medium text-zinc-300 transition">
+                    Annulla
+                </button>
+                <button onclick="executeReset()" class="px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-500 text-xs font-medium text-white transition">
+                    Sì, Ripristina
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Feedback -->
+    <div id="toast" class="fixed bottom-4 right-4 z-50 translate-y-16 opacity-0 pointer-events-none transition-all duration-200 bg-zinc-900 border border-zinc-700 text-white px-3.5 py-2 rounded-lg shadow-xl text-xs font-medium flex items-center gap-2">
+        <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+        <span id="toastMessage">Azione completata</span>
+    </div>
+
+    <script>
+        // Default Starter Templates
+        const DEFAULT_CODE = {
+            html: `<div class="card">
+  <span class="badge">Live Preview</span>
+  <h1>Ciao Mondo!</h1>
+  <p>Modifica il codice HTML, CSS o JS e guarda il risultato cambiare istantaneamente.</p>
+  <button id="demoBtn">Cliccami (0)</button>
+</div>`,
+            css: `body {
+  font-family: system-ui, -apple-system, sans-serif;
+  background-color: #f4f4f5;
+  color: #18181b;
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  margin: 0;
+  padding: 20px;
+}
+
+.card {
+  background: #ffffff;
+  padding: 32px;
+  border-radius: 16px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.06);
+  max-width: 400px;
+  text-align: center;
+}
+
+.badge {
+  display: inline-block;
+  background: #e0e7ff;
+  color: #3730a3;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  margin-bottom: 12px;
+}
+
+h1 {
+  margin: 0 0 10px;
+  font-size: 28px;
+}
+
+p {
+  color: #52525b;
+  line-height: 1.6;
+  margin-bottom: 24px;
+}
+
+button {
+  background: #18181b;
+  color: #ffffff;
+  border: none;
+  padding: 12px 24px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: transform 0.15s ease, background 0.15s ease;
+}
+
+button:hover {
+  background: #3f3f46;
+  transform: scale(1.03);
+}`,
+            js: `let count = 0;
+const btn = document.getElementById('demoBtn');
+
+if (btn) {
+  btn.addEventListener('click', () => {
+    count++;
+    btn.textContent = \`Cliccami (\${count})\`;
+  });
+}`
+        };
+
+        // Application State
+        let codeStore = {
+            html: localStorage.getItem('live_studio_html') ?? DEFAULT_CODE.html,
+            css: localStorage.getItem('live_studio_css') ?? DEFAULT_CODE.css,
+            js: localStorage.getItem('live_studio_js') ?? DEFAULT_CODE.js
+        };
+
+        let activeTab = 'html';
+        let viewMode = 'split'; // 'code' | 'split' | 'preview'
+        let orientation = window.innerWidth < 768 ? 'vertical' : 'horizontal'; // 'horizontal' (side-by-side) | 'vertical' (top-bottom)
+        let splitRatio = 50; // percentage for editor pane
+
+        // DOM Elements
+        const workspaceEl = document.getElementById('workspace');
+        const editorPaneEl = document.getElementById('editorPane');
+        const previewPaneEl = document.getElementById('previewPane');
+        const resizerEl = document.getElementById('resizer');
+        const resizerGripEl = document.getElementById('resizerGrip');
+        const codeTextareaEl = document.getElementById('codeTextarea');
+        const lineNumbersEl = document.getElementById('lineNumbers');
+        const previewFrameEl = document.getElementById('previewFrame');
+        const iframeDragShieldEl = document.getElementById('iframeDragShield');
+        const splitPercentageBadgeEl = document.getElementById('splitPercentageBadge');
+        const saveIndicatorEl = document.getElementById('saveIndicator');
+
+        // Initialize App
+        document.addEventListener('DOMContentLoaded', () => {
+            codeTextareaEl.value = codeStore[activeTab];
+            updateLineNumbers();
+            applyLayout();
+            updatePreview();
+
+            // Live input listener with slight debounce for smooth typing
+            let typingTimer;
+            codeTextareaEl.addEventListener('input', () => {
+                codeStore[activeTab] = codeTextareaEl.value;
+                updateLineNumbers();
+                saveToStorage();
+
+                clearTimeout(typingTimer);
+                typingTimer = setTimeout(() => {
+                    updatePreview();
+                }, 180);
+            });
+
+            // Sync scrolling between textarea and line numbers
+            codeTextareaEl.addEventListener('scroll', () => {
+                lineNumbersEl.scrollTop = codeTextareaEl.scrollTop;
+            });
+
+            // Support Tab key & Auto-closing brackets/quotes in textarea
+            codeTextareaEl.addEventListener('keydown', handleEditorKeydown);
+
+            // Setup Resizer Dragging (Mouse & Touch)
+            setupResizer();
+        });
+
+        // Handle Tab indentation and auto-pairs
+        function handleEditorKeydown(e) {
+            const start = codeTextareaEl.selectionStart;
+            const end = codeTextareaEl.selectionEnd;
+            const value = codeTextareaEl.value;
+
+            if (e.key === 'Tab') {
+                e.preventDefault();
+                codeTextareaEl.value = value.substring(0, start) + '  ' + value.substring(end);
+                codeTextareaEl.selectionStart = codeTextareaEl.selectionEnd = start + 2;
+                codeStore[activeTab] = codeTextareaEl.value;
+                updateLineNumbers();
+                saveToStorage();
+                updatePreview();
+            } else if (e.key === 'Enter') {
+                // Preserve current line indentation on Enter
+                const lineStart = value.lastIndexOf('\n', start - 1) + 1;
+                const currentLine = value.substring(lineStart, start);
+                const indentMatch = currentLine.match(/^\s*/);
+                const indent = indentMatch ? indentMatch[0] : '';
+
+                if (indent.length > 0) {
+                    e.preventDefault();
+                    codeTextareaEl.value = value.substring(0, start) + '\n' + indent + value.substring(end);
+                    codeTextareaEl.selectionStart = codeTextareaEl.selectionEnd = start + 1 + indent.length;
+                    codeStore[activeTab] = codeTextareaEl.value;
+                    updateLineNumbers();
+                    saveToStorage();
+                }
+            }
+        }
+
+        // Insert symbol from mobile quick bar
+        function insertSymbol(symbol) {
+            const start = codeTextareaEl.selectionStart;
+            const end = codeTextareaEl.selectionEnd;
+            const value = codeTextareaEl.value;
+
+            codeTextareaEl.value = value.substring(0, start) + symbol + value.substring(end);
+            codeTextareaEl.focus();
+            codeTextareaEl.selectionStart = codeTextareaEl.selectionEnd = start + symbol.length;
+
+            codeStore[activeTab] = codeTextareaEl.value;
+            updateLineNumbers();
+            saveToStorage();
+            updatePreview();
+        }
+
+        // Update line numbers column
+        function updateLineNumbers() {
+            const lines = codeTextareaEl.value.split('\n').length;
+            let nums = '';
+            for (let i = 1; i <= lines; i++) {
+                nums += i + '\n';
+            }
+            lineNumbersEl.textContent = nums;
+        }
+
+        // Switch between HTML, CSS, JS tabs
+        function switchCodeTab(tab) {
+            codeStore[activeTab] = codeTextareaEl.value;
+            activeTab = tab;
+            codeTextareaEl.value = codeStore[activeTab];
+            updateLineNumbers();
+            codeTextareaEl.focus();
+
+            // Update Tab Button Styles
+            const tabs = {
+                html: { el: document.getElementById('tab-html'), activeClass: 'bg-amber-500/15 text-amber-400 border-amber-500/30' },
+                css: { el: document.getElementById('tab-css'), activeClass: 'bg-sky-500/15 text-sky-400 border-sky-500/30' },
+                js: { el: document.getElementById('tab-js'), activeClass: 'bg-yellow-500/15 text-yellow-300 border-yellow-500/30' }
+            };
+
+            Object.keys(tabs).forEach(key => {
+                const item = tabs[key];
+                if (key === tab) {
+                    item.el.className = `px-3 py-1 rounded-md text-xs font-mono font-semibold border transition ${item.activeClass}`;
+                } else {
+                    item.el.className = 'px-3 py-1 rounded-md text-xs font-mono font-semibold text-zinc-400 hover:text-zinc-200 border border-transparent transition';
+                }
+            });
+        }
+
+        // Build complete HTML document and render inside sandboxed iframe
+        function buildFullDocument() {
+            return `<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Anteprima Live</title>
+  <style>
+${codeStore.css}
+  </style>
+</head>
+<body>
+${codeStore.html}
+  <script>
+    try {
+${codeStore.js}
+    } catch (err) {
+      console.error('Errore JS:', err);
+    }
+  <\/script>
+</body>
+</html>`;
+        }
+
+        function updatePreview(manual = false) {
+            previewFrameEl.srcdoc = buildFullDocument();
+            if (manual) {
+                showToast('Anteprima aggiornata');
+            }
+        }
+
+        // Layout Controls: 'code' | 'split' | 'preview'
+        function setViewMode(mode) {
+            viewMode = mode;
+            applyLayout();
+        }
+
+        function toggleOrientation() {
+            orientation = orientation === 'horizontal' ? 'vertical' : 'horizontal';
+            if (viewMode !== 'split') {
+                viewMode = 'split';
+            }
+            applyLayout();
+        }
+
+        function resetSplitRatio() {
+            splitRatio = 50;
+            applyLayout();
+        }
+
+        function applyLayout() {
+            // Update View Mode Buttons
+            const btnCode = document.getElementById('btn-mode-code');
+            const btnSplit = document.getElementById('btn-mode-split');
+            const btnPreview = document.getElementById('btn-mode-preview');
+
+            const activeBtnClass = 'px-2.5 py-1 rounded-md text-xs font-medium transition whitespace-nowrap flex items-center gap-1.5 bg-zinc-800 text-white shadow-xs';
+            const inactiveBtnClass = 'px-2.5 py-1 rounded-md text-xs font-medium transition whitespace-nowrap flex items-center gap-1.5 text-zinc-400 hover:text-white';
+
+            btnCode.className = viewMode === 'code' ? activeBtnClass : inactiveBtnClass;
+            btnSplit.className = viewMode === 'split' ? activeBtnClass : inactiveBtnClass;
+            btnPreview.className = viewMode === 'preview' ? activeBtnClass : inactiveBtnClass;
+
+            // Update Orientation Icon
+            const iconOrientation = document.getElementById('icon-orientation');
+            if (orientation === 'horizontal') {
+                // Show side-by-side icon
+                iconOrientation.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 4v16M4 5h16a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1z"></path>';
+            } else {
+                // Show top-bottom icon
+                iconOrientation.innerHTML = '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 12h16M4 5h16a1 1 0 011 1v12a1 1 0 01-1 1H4a1 1 0 01-1-1V6a1 1 0 011-1z"></path>';
+            }
+
+            // Apply Flex Direction
+            workspaceEl.className = orientation === 'horizontal'
+                ? 'flex-1 flex flex-row min-h-0 min-w-0 relative overflow-hidden'
+                : 'flex-1 flex flex-col min-h-0 min-w-0 relative overflow-hidden';
+
+            // Apply Mode Visibility & Sizing
+            if (viewMode === 'code') {
+                editorPaneEl.classList.remove('hidden');
+                previewPaneEl.classList.add('hidden');
+                resizerEl.classList.add('hidden');
+
+                editorPaneEl.style.width = '100%';
+                editorPaneEl.style.height = '100%';
+            } else if (viewMode === 'preview') {
+                editorPaneEl.classList.add('hidden');
+                previewPaneEl.classList.remove('hidden');
+                resizerEl.classList.add('hidden');
+
+                previewPaneEl.style.width = '100%';
+                previewPaneEl.style.height = '100%';
+            } else {
+                // Split Mode
+                editorPaneEl.classList.remove('hidden');
+                previewPaneEl.classList.remove('hidden');
+                resizerEl.classList.remove('hidden');
+
+                const previewRatio = 100 - splitRatio;
+                splitPercentageBadgeEl.textContent = `${Math.round(splitRatio)}% / ${Math.round(previewRatio)}%`;
+
+                if (orientation === 'horizontal') {
+                    editorPaneEl.style.width = `${splitRatio}%`;
+                    editorPaneEl.style.height = '100%';
+                    previewPaneEl.style.width = `${previewRatio}%`;
+                    previewPaneEl.style.height = '100%';
+
+                    resizerEl.className = 'resizer-handle bg-zinc-800 flex items-center justify-center z-10 shrink-0 cursor-col-resize w-2 h-full';
+                    resizerGripEl.className = 'w-0.5 h-8 bg-zinc-500 rounded-full pointer-events-none';
+                } else {
+                    editorPaneEl.style.width = '100%';
+                    editorPaneEl.style.height = `${splitRatio}%`;
+                    previewPaneEl.style.width = '100%';
+                    previewPaneEl.style.height = `${previewRatio}%`;
+
+                    resizerEl.className = 'resizer-handle bg-zinc-800 flex items-center justify-center z-10 shrink-0 cursor-row-resize h-2 w-full';
+                    resizerGripEl.className = 'h-0.5 w-8 bg-zinc-500 rounded-full pointer-events-none';
+                }
+            }
+        }
+
+        // Draggable Resizer Implementation
+        function setupResizer() {
+            let isDragging = false;
+
+            const startDrag = (e) => {
+                isDragging = true;
+                resizerEl.classList.add('dragging');
+                iframeDragShieldEl.classList.remove('hidden');
+                document.body.style.cursor = orientation === 'horizontal' ? 'col-resize' : 'row-resize';
+            };
+
+            const onDrag = (e) => {
+                if (!isDragging || viewMode !== 'split') return;
+
+                const rect = workspaceEl.getBoundingClientRect();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+                let newRatio;
+                if (orientation === 'horizontal') {
+                    newRatio = ((clientX - rect.left) / rect.width) * 100;
+                } else {
+                    newRatio = ((clientY - rect.top) / rect.height) * 100;
+                }
+
+                // Clamp between 15% and 85% so neither pane completely vanishes accidentally
+                splitRatio = Math.max(15, Math.min(85, newRatio));
+                applyLayout();
+            };
+
+            const endDrag = () => {
+                if (!isDragging) return;
+                isDragging = false;
+                resizerEl.classList.remove('dragging');
+                iframeDragShieldEl.classList.add('hidden');
+                document.body.style.cursor = '';
+            };
+
+            resizerEl.addEventListener('mousedown', startDrag);
+            resizerEl.addEventListener('touchstart', startDrag, { passive: true });
+
+            window.addEventListener('mousemove', onDrag);
+            window.addEventListener('touchmove', onDrag, { passive: true });
+
+            window.addEventListener('mouseup', endDrag);
+            window.addEventListener('touchend', endDrag);
+        }
+
+        // LocalStorage Auto-Save
+        function saveToStorage() {
+            try {
+                localStorage.setItem('live_studio_html', codeStore.html);
+                localStorage.setItem('live_studio_css', codeStore.css);
+                localStorage.setItem('live_studio_js', codeStore.js);
+                saveIndicatorEl.textContent = 'Salvato';
+            } catch (e) {
+                // Ignore storage quota errors
+            }
+        }
+
+        // Copy Complete HTML to Clipboard
+        function copyFullHtml() {
+            const fullHtml = buildFullDocument();
+            const textarea = document.createElement('textarea');
+            textarea.value = fullHtml;
+            textarea.style.position = 'fixed';
+            textarea.style.left = '-9999px';
+            document.body.appendChild(textarea);
+            textarea.select();
+
+            try {
+                document.execCommand('copy');
+                showToast('Codice HTML completo copiato!');
+            } catch (err) {
+                if (navigator.clipboard) {
+                    navigator.clipboard.writeText(fullHtml).then(() => {
+                        showToast('Codice HTML completo copiato!');
+                    });
+                }
+            } finally {
+                document.body.removeChild(textarea);
+            }
+        }
+
+        // Download as index.html
+        function downloadHtmlFile() {
+            const fullHtml = buildFullDocument();
+            const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'index.html';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('File index.html scaricato!');
+        }
+
+        // Reset Confirmation Modal
+        function confirmReset() {
+            document.getElementById('resetModal').classList.remove('hidden');
+        }
+
+        function closeResetModal() {
+            document.getElementById('resetModal').classList.add('hidden');
+        }
+
+        function executeReset() {
+            codeStore = {
+                html: DEFAULT_CODE.html,
+                css: DEFAULT_CODE.css,
+                js: DEFAULT_CODE.js
+            };
+            codeTextareaEl.value = codeStore[activeTab];
+            updateLineNumbers();
+            saveToStorage();
+            updatePreview();
+            closeResetModal();
+            showToast('Codice ripristinato');
+        }
+
+        // Toast Notification
+        let toastTimer;
+        function showToast(msg) {
+            const toast = document.getElementById('toast');
+            document.getElementById('toastMessage').textContent = msg;
+            toast.classList.remove('translate-y-16', 'opacity-0');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                toast.classList.add('translate-y-16', 'opacity-0');
+            }, 2000);
+        }
+    </script>
+</body>
+</html>
